@@ -22,12 +22,15 @@ public class FileController {
     private final HttpServer server;
     private final String uploadDir;
     private final ExecutorService executorService;
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> uploadRateLimits;
+    private static final long UPLOAD_COOLDOWN_MS = 2000; // 2 seconds between uploads
 
     public FileController(int port) throws IOException {
         this.fileSharer = new FileSharer();
         this.server = HttpServer.create(new InetSocketAddress(port), 0);
         this.uploadDir = System.getProperty("java.io.tmpdir") + File.separator + "peerlink-uploads";
         this.executorService = Executors.newFixedThreadPool(10);
+        this.uploadRateLimits = new java.util.concurrent.ConcurrentHashMap<>();
         
         File uploadDirFile = new File(uploadDir);
         if (!uploadDirFile.exists()) {
@@ -176,6 +179,21 @@ public class FileController {
                 }
                 return;
             }
+
+            // Rate Limiting Logic
+            String clientIp = exchange.getRemoteAddress().getAddress().getHostAddress();
+            long currentTime = System.currentTimeMillis();
+            long lastUpload = uploadRateLimits.getOrDefault(clientIp, 0L);
+            
+            if (currentTime - lastUpload < UPLOAD_COOLDOWN_MS) {
+                String response = "Too Many Requests: Please wait before uploading again.";
+                exchange.sendResponseHeaders(429, response.getBytes().length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(response.getBytes());
+                }
+                return;
+            }
+            uploadRateLimits.put(clientIp, currentTime);
             
             Headers requestHeaders = exchange.getRequestHeaders();
             String contentType = requestHeaders.getFirst("Content-Type");
@@ -263,7 +281,7 @@ public class FileController {
             try {
                 int port = Integer.parseInt(portStr);
                 
-                try (Socket socket = new Socket("localhost", port);
+                try (Socket socket = new Socket("127.0.0.1", port);
                      InputStream socketInput = socket.getInputStream()) {
                     
                     File tempFile = File.createTempFile("download-", ".tmp");

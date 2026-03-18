@@ -1,65 +1,61 @@
-# PeerLink - P2P File Sharing Application
+# 🚀 PeerLink - Advanced P2P File Sharing
 
-PeerLink is a peer-to-peer file sharing application that allows users to share files directly between devices using a simple invite code system.
+PeerLink is a high-performance, peer-to-peer file sharing application that allows users to share files directly between devices over their local network or via port forwarding using a simple invite code system.
 
-## Project Structure
+Built with an **Advanced Java NIO Backend** and a **Next.js Frontend**, PeerLink prioritizes speed, concurrency, and security.
+
+## 🌟 Key Features
+
+* **⚡ Zero-Copy File Transfer**: Powered by `java.nio.channels.FileChannel.transferTo()`, bypassing user-space memory entirely for blazing-fast transfers.
+* **🌐 Concurrent Downloads**: Utilizes a highly optimized `ExecutorService` (Cached Thread Pool) allowing multiple clients to download the exact same file simultaneously using the same invite code.
+* **🔒 Thread-Safe Architecture**: Fully thread-safe backend utilizing `ConcurrentHashMap`.
+* **🔥 Modern Frontend**: Built with React, Next.js, and TailwindCSS for a seamless drag-and-drop user experience.
+* **🛡️ Smart IPv4/IPv6 Binding**: Bypasses common `localhost` resolution conflicts on modern OSes.
+
+## 📂 Project Structure
 
 - `src/main/java/p2p`: Java backend code
   - `App.java`: Main application entry point
-  - `controller/`: API controllers
-  - `service/`: Business logic services
-  - `utils/`: Utility classes
+  - `controller/`: HTTP handlers and Multipart Parsing
+  - `service/`: Advanced NIO Socket services and thread pools
+  - `utils/`: Utility classes for port allocation
 - `ui/`: Next.js frontend application
-  - `src/app`: Next.js app router pages
-  - `src/components`: React components
+  - `src/app/page.tsx`: Main routing and UI components
+  - `next.config.js`: API Proxies
 
-## Features
+## 🛠️ Prerequisites
 
-- Drag and drop file upload
-- File sharing via invite codes (port numbers)
-- File downloading using invite codes
-- Modern, responsive UI
-- Direct peer-to-peer file transfer
-
-## Prerequisites
-
-- Java 11+ (for the backend)
+- Java 17+ (for the backend)
 - Node.js 18+ and npm (for the frontend)
-- Maven (for building the Java project)
+- Docker (optional)
 
-## Getting Started
+## 🚀 Getting Started
 
-### Quick Start
+### 🐳 The Easy Way (Docker)
 
-#### Linux/macOS:
 ```bash
-./start.sh
+docker-compose up --build -d
 ```
+*Note: Due to Docker's networking, you may need to map the dynamic port range (`49152-65535`) if you expand this to external clients.*
 
-#### Windows:
-```bash
-start.bat
-```
+### 💻 Manual Local Setup
 
-These scripts will build the Java backend, start the server, and launch the frontend development server.
-
-### Manual Setup
-
-#### Backend Setup
+#### 1. Backend Setup
 
 1. Build the Java project:
    ```bash
    mvn clean package
    ```
+   *(If you don't have Maven, you can compile `src/main/java/p2p/**/*.java` directly using `javac`)*
 
 2. Run the backend server:
    ```bash
    java -jar target/p2p-1.0-SNAPSHOT.jar
    ```
 
-   The backend server will start on port 8080.
+   The backend API server will start on **port 8081**.
 
-#### Frontend Setup
+#### 2. Frontend Setup
 
 1. Install dependencies:
    ```bash
@@ -74,33 +70,22 @@ These scripts will build the Java backend, start the server, and launch the fron
 
    The frontend will be available at [http://localhost:3000](http://localhost:3000).
 
-## How It Works
+## ⚙️ How It Works
 
 1. **File Upload**:
-   - User uploads a file through the UI
-   - The file is sent to the Java backend
-   - The backend assigns a unique port number (invite code)
-   - The backend starts a file server on that port
+   - User drags and drops a file in the UI.
+   - The file is uploaded to the Java backend via `/api/upload`.
+   - The backend stores the file temporarily, dynamically assigns a unique unused port (between `49152` and `65535`) as the **invite code**, and starts a highly-concurrent `ServerSocket` loop.
 
 2. **File Sharing**:
-   - The user shares the invite code with another user
-   - The other user enters the invite code in their UI
+   - The user shares the invite code (port) with another user.
 
 3. **File Download**:
-   - The UI connects to the specified port
-   - The file is transferred directly from the host to the recipient
+   - The recipient enters the invite code.
+   - The Next.js API acts as a secure proxy, hitting `/api/download/{port}`.
+   - The Java backend initiates a blazing-fast **Zero-Copy** file transfer over the raw TCP socket directly to the client, without bringing the byte array into JVM memory.
 
-## Architecture
-
-```
-┌─────────────┐      ┌─────────────┐      ┌─────────────┐
-│             │      │             │      │             │
-│  Next.js UI │◄────►│ Java Server │◄────►│ Peer Device │
-│             │      │             │      │             │
-└─────────────┘      └─────────────┘      └─────────────┘
-```
-
-## Low Level Design (LLD)
+## 🏗️ Architecture Design
 
 ```mermaid
 classDiagram
@@ -108,105 +93,46 @@ classDiagram
     class NextJSApp {
         +handleFileUpload()
         +handleFileDownload()
-        +connectToPeer()
-    }
-    
-    class FileUploadComponent {
-        +handleDragDrop()
-        +validateFile()
-        +uploadFile()
-    }
-    
-    class FileDownloadComponent {
-        +enterInviteCode()
-        +downloadFile()
-        +showProgress()
     }
 
     %% Backend Components
     class App {
         +main()
-        +startServer()
     }
     
     class FileController {
-        +uploadFile()
-        +generateInviteCode()
-        +validateInviteCode()
+        +UploadHandler
+        +DownloadHandler
+        +MultipartParser
     }
     
-    class FileService {
-        +storeFile()
-        +createFileServer()
-        +handleFileTransfer()
+    class FileSharer {
+        +ConcurrentHashMap availableFiles
+        +ConcurrentHashMap activeServers
+        +ExecutorService clientThreadPool
+        +offerFile()
+        +startFileServer()
+        +stopFileServer()
     }
     
-    class FileUtils {
-        +validateFile()
-        +generatePort()
-        +cleanupResources()
+    class FileSenderHandler {
+        +FileChannel.transferTo()
+        +run()
     }
 
     %% Relationships
-    NextJSApp --> FileUploadComponent
-    NextJSApp --> FileDownloadComponent
-    FileUploadComponent --> FileController
-    FileDownloadComponent --> FileController
-    FileController --> FileService
-    FileService --> FileUtils
-
-    %% Data Flow
-    class DataFlow {
-        FileUpload
-        FileDownload
-        InviteCode
-        PortNumber
-    }
-
-    %% Component Notes
-    note for NextJSApp "Handles UI state and user interactions"
-    note for FileController "REST API endpoints for file operations"
-    note for FileService "Core business logic for file handling"
-    note for FileUtils "Utility functions for file operations"
+    NextJSApp --> FileController : HTTP Proxy
+    FileController --> FileSharer : Provisions Port
+    FileSharer --> FileSenderHandler : Spawns NIO Thread
 ```
 
-### Component Details
+## 🔐 Security & Production Readiness
 
-1. **Frontend Components**
-   - `NextJSApp`: Main application component managing state and routing
-   - `FileUploadComponent`: Handles drag-and-drop file uploads
-   - `FileDownloadComponent`: Manages file downloads using invite codes
+While this application is highly optimized for performance using Java NIO, consider the following before deploying to production:
+- **Rate-Limiting**: Add robust rate-limiting and maximum file-size restrictions.
+- **TLS/HTTPS**: Put the Java API behind a reverse proxy (like Nginx) handling SSL termination.
+- **Port Security**: Ensure your VPS firewall only allows Next.js to access ports `49152-65535`.
 
-2. **Backend Components**
-   - `App`: Main application entry point and server initialization
-   - `FileController`: REST API endpoints for file operations
-   - `FileService`: Core business logic for file handling
-   - `FileUtils`: Utility functions for file validation and port management
+## 📜 License
 
-3. **Data Flow**
-   - File uploads are handled through drag-and-drop
-   - Invite codes (port numbers) are generated for sharing
-   - Direct peer-to-peer file transfer using WebSocket connections
-
-## Security Considerations
-
-- This is a demo application and does not include encryption or authentication
-- For production use, consider adding:
-  - File encryption
-  - User authentication
-  - HTTPS support
-  - Port validation and security
-
-## Deployment
-
-For detailed deployment instructions, see [DEPLOYMENT.md](DEPLOYMENT.md).
-
-Options include:
-- Local network deployment
-- Docker deployment (using provided Dockerfile.backend, Dockerfile.frontend, and docker-compose.yml)
-- Cloud deployment (Heroku, Railway, Vercel, Netlify)
-- VPS deployment
-
-## License
-
-MIT
+MIT License

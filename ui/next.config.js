@@ -6,11 +6,11 @@ const nextConfig = {
     return [
       {
         source: '/api/upload',
-        destination: 'http://localhost:8080/upload',
+        destination: 'http://127.0.0.1:8081/upload',
       },
       {
         source: '/api/download/:port',
-        destination: 'http://localhost:8080/download/:port',
+        destination: 'http://127.0.0.1:8081/download/:port',
       },
     ];
   },

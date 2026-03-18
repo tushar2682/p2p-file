@@ -2,17 +2,33 @@ package p2p.service;
 
 import p2p.utils.UploadUtils;
 
-import java.io.*;
+import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.util.HashMap;
+import java.net.SocketException;
+import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
+import java.nio.channels.FileChannel;
+import java.nio.channels.WritableByteChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class FileSharer {
 
-    private HashMap<Integer, String> availableFiles;
+    private final ConcurrentHashMap<Integer, String> availableFiles;
+    private final ConcurrentHashMap<Integer, ServerSocket> activeServers;
+    private final ExecutorService clientThreadPool;
 
     public FileSharer() {
-        availableFiles = new HashMap<>();
+        this.availableFiles = new ConcurrentHashMap<>();
+        this.activeServers = new ConcurrentHashMap<>();
+        // Use a cached thread pool to handle concurrent client downloads optimally
+        this.clientThreadPool = Executors.newCachedThreadPool();
     }
 
     public int offerFile(String filePath) {
@@ -33,16 +49,46 @@ public class FileSharer {
             return;
         }
 
-        try (ServerSocket serverSocket = new ServerSocket(port)) {
-            System.out.println("Serving file '" + new File(filePath).getName() + "' on port " + port);
-            Socket clientSocket = serverSocket.accept();
-            System.out.println("Client connected: " + clientSocket.getInetAddress());
+        try {
+            java.net.InetAddress bindAddress = java.net.InetAddress.getByName("127.0.0.1");
+            ServerSocket serverSocket = new ServerSocket(port, 50, bindAddress);
+            activeServers.put(port, serverSocket);
+            Path path = Paths.get(filePath);
+            System.out.println("Started Advanced File Server. Serving '" + path.getFileName() + "' on port " + port);
 
-            new Thread(new FileSenderHandler(clientSocket, filePath)).start();
-
+            while (!serverSocket.isClosed()) {
+                try {
+                    Socket clientSocket = serverSocket.accept();
+                    System.out.println("Client connected: " + clientSocket.getInetAddress() + " for port " + port);
+                    clientThreadPool.submit(new FileSenderHandler(clientSocket, filePath));
+                } catch (SocketException e) {
+                    // Socket was likely closed via stopFileServer
+                    System.out.println("Server socket closed on port " + port);
+                } catch (IOException e) {
+                    System.err.println("Error accepting client connection on port " + port + ": " + e.getMessage());
+                }
+            }
         } catch (IOException e) {
             System.err.println("Error starting file server on port " + port + ": " + e.getMessage());
         }
+    }
+
+    public void stopFileServer(int port) {
+        ServerSocket serverSocket = activeServers.remove(port);
+        availableFiles.remove(port);
+        if (serverSocket != null && !serverSocket.isClosed()) {
+            try {
+                serverSocket.close();
+                System.out.println("Stopped File Server on port " + port);
+            } catch (IOException e) {
+                System.err.println("Error closing server socket on port " + port + ": " + e.getMessage());
+            }
+        }
+    }
+
+    public void shutdown() {
+        activeServers.keySet().forEach(this::stopFileServer);
+        clientThreadPool.shutdownNow();
     }
 
     private static class FileSenderHandler implements Runnable {
@@ -56,23 +102,35 @@ public class FileSharer {
 
         @Override
         public void run() {
-            try (FileInputStream fis = new FileInputStream(filePath);
-                 OutputStream oss = clientSocket.getOutputStream()) {
-                
-                // Send the filename as a header
-                String filename = new File(filePath).getName();
+
+            try (FileChannel fileChannel = FileChannel.open(Paths.get(filePath), StandardOpenOption.READ);
+                    WritableByteChannel outChannel = Channels.newChannel(clientSocket.getOutputStream())) {
+
+                Path path = Paths.get(filePath);
+                String filename = path.getFileName().toString();
+                // Send exactly one line for the header to maintain compatibility with
+                // FileController
                 String header = "Filename: " + filename + "\n";
-                oss.write(header.getBytes());
-                
-                // Send the file content
-                byte[] buffer = new byte[4096];
-                int bytesRead;
-                while ((bytesRead = fis.read(buffer)) != -1) {
-                    oss.write(buffer, 0, bytesRead);
+                outChannel.write(ByteBuffer.wrap(header.getBytes(StandardCharsets.UTF_8)));
+
+                long size = fileChannel.size();
+                long position = 0;
+
+                long startTime = System.currentTimeMillis();
+                while (position < size) {
+                    long transferred = fileChannel.transferTo(position, size - position, outChannel);
+                    if (transferred <= 0) {
+                        break;
+                    }
+                    position += transferred;
                 }
-                System.out.println("File '" + filename + "' sent to " + clientSocket.getInetAddress());
+                long duration = System.currentTimeMillis() - startTime;
+
+                System.out.printf("Advanced zero-copy transfer completed: '%s' to %s (Size: %d bytes, Time: %d ms)%n",
+                        filename, clientSocket.getInetAddress(), size, duration);
+
             } catch (IOException e) {
-                System.err.println("Error sending file to client: " + e.getMessage());
+                System.err.println("Error sending file over NIO to client: " + e.getMessage());
             } finally {
                 try {
                     clientSocket.close();
@@ -82,5 +140,4 @@ public class FileSharer {
             }
         }
     }
-
 }

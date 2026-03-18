@@ -1,4 +1,4 @@
-# Java
+# Java & Maven
 target/
 *.class
 *.jar
@@ -10,15 +10,38 @@ target/
 .settings/
 .classpath
 .project
-.vscode
+.metadata
+bin/
+tmp/
+*.tmp
+*.bak
+*.swp
+*~.nib
+local.properties
+.DS_Store
+.AppleDouble
+.LSOverride
 
-# Node.js
+# Node.js & Next.js
+node_modules/
 ui/node_modules/
+.next/
 ui/.next/
+out/
 ui/out/
-ui/.cache/
+build/
 ui/build/
+dist/
 ui/dist/
+.cache/
+ui/.cache/
+
+# Environment Variables
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
 ui/.env
 ui/.env.local
 ui/.env.development.local
@@ -26,12 +49,23 @@ ui/.env.test.local
 ui/.env.production.local
 
 # Logs
-logs
+logs/
 *.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+pnpm-debug.log*
 
-# OS specific
+# OS specific & Editor
 .DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+ehthumbs_vista.db
+*.stackdump
+[Dd]esktop.ini
 Thumbs.db
+.vscode/
+*.code-workspace
