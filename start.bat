@@ -1,6 +1,6 @@
 @echo off
 echo Building Java backend...
-call mvn clean package
+call .\.maven\apache-maven-3.9.6\bin\mvn.cmd clean package
 
 echo Starting Java backend...
 start /b java -jar target\p2p-1.0-SNAPSHOT.jar

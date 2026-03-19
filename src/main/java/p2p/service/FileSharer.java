@@ -36,8 +36,15 @@ public class FileSharer {
         while (true) {
             port = UploadUtils.generateCode();
             if (!availableFiles.containsKey(port)) {
-                availableFiles.put(port, filePath);
-                return port;
+                try {
+                    java.net.InetAddress bindAddress = java.net.InetAddress.getByName("127.0.0.1");
+                    ServerSocket serverSocket = new ServerSocket(port, 50, bindAddress);
+                    activeServers.put(port, serverSocket);
+                    availableFiles.put(port, filePath);
+                    return port;
+                } catch (IOException e) {
+                    // Port is likely already in use by another process. Try again.
+                }
             }
         }
     }
@@ -49,10 +56,13 @@ public class FileSharer {
             return;
         }
 
+        ServerSocket serverSocket = activeServers.get(port);
+        if (serverSocket == null) {
+            System.err.println("Server socket not found for port: " + port);
+            return;
+        }
+
         try {
-            java.net.InetAddress bindAddress = java.net.InetAddress.getByName("127.0.0.1");
-            ServerSocket serverSocket = new ServerSocket(port, 50, bindAddress);
-            activeServers.put(port, serverSocket);
             Path path = Paths.get(filePath);
             System.out.println("Started Advanced File Server. Serving '" + path.getFileName() + "' on port " + port);
 
@@ -68,8 +78,8 @@ public class FileSharer {
                     System.err.println("Error accepting client connection on port " + port + ": " + e.getMessage());
                 }
             }
-        } catch (IOException e) {
-            System.err.println("Error starting file server on port " + port + ": " + e.getMessage());
+        } catch (Exception e) {
+            System.err.println("Error running file server on port " + port + ": " + e.getMessage());
         }
     }
 
